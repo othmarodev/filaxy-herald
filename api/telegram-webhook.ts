@@ -89,7 +89,12 @@ export default async function handler(req: any, res: any) {
 
   const cq = update.callback_query;
   if (!cq) return res.status(200).json({ ok: true });
-  const [action, key] = String(cq.data ?? "").split(":");
+  // callback_data is "a:<key>" / "d:<key>". The key itself contains ":" (e.g. "pending:abc"),
+  // so split on the FIRST colon only — splitting on every colon breaks the key lookup.
+  const data = String(cq.data ?? "");
+  const sep = data.indexOf(":");
+  const action = sep >= 0 ? data.slice(0, sep) : data;
+  const key = sep >= 0 ? data.slice(sep + 1) : "";
 
   await tg(token, "answerCallbackQuery", {
     callback_query_id: cq.id,
