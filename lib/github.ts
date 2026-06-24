@@ -14,13 +14,25 @@ interface GhEvent {
   payload: any;
 }
 
+// Optional auth: set GITHUB_TOKEN to lift the 60/hr unauthenticated limit to 5000/hr.
+// Strongly recommended in the cloud — Vercel's shared IPs are often rate-limited unauthenticated.
+function ghHeaders(): Record<string, string> {
+  const h: Record<string, string> = {
+    accept: "application/vnd.github+json",
+    "user-agent": "filaxy-herald",
+  };
+  const token = process.env.GITHUB_TOKEN;
+  if (token) h.authorization = `Bearer ${token}`;
+  return h;
+}
+
 export async function fetchRecentActivity(
   user: string,
   windowMs: number,
   allowlist: string[],
 ): Promise<DayEvent[]> {
   const res = await fetch(`https://api.github.com/users/${user}/events/public`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "repo-to-x" },
+    headers: ghHeaders(),
   });
   if (!res.ok) throw new Error(`GitHub events ${res.status}: ${await res.text()}`);
 
@@ -54,7 +66,9 @@ export async function fetchRecentActivity(
       const r = e.payload.release;
       out.push({ kind: "release", repo, url: r.html_url ?? url,
         summary: `Released ${r.tag_name}${r.name ? ` — ${r.name}` : ""}` });
-    } else if (e.type === "CreateEvent" && e.payload?.ref_type === "repository") {
+    } else if (e.type === "CreateEvent" && isNewRepoCreate(e)) {
+      // GitHub's public feed surfaces a brand-new repo as the creation of its default
+      // branch (ref_type "branch", ref main/master), NOT as ref_type "repository".
       out.push({ kind: "new-repo", repo, url, summary: `New public repo: ${repo}` });
     } else if (e.type === "PublicEvent") {
       out.push({ kind: "new-repo", repo, url, summary: `Open-sourced: ${repo}` });
@@ -84,7 +98,7 @@ export async function fetchRecentActivity(
 async function isOwnNonFork(repo: string): Promise<boolean> {
   try {
     const res = await fetch(`https://api.github.com/repos/${repo}`, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "repo-to-x" },
+      headers: ghHeaders(),
     });
     if (!res.ok) return false;
     const data: any = await res.json();
@@ -97,7 +111,7 @@ async function isOwnNonFork(repo: string): Promise<boolean> {
 async function headCommitMessage(repo: string, sha: string): Promise<string | null> {
   try {
     const res = await fetch(`https://api.github.com/repos/${repo}/commits/${sha}`, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "repo-to-x" },
+      headers: ghHeaders(),
     });
     if (!res.ok) return null;
     const data: any = await res.json();
@@ -105,6 +119,14 @@ async function headCommitMessage(repo: string, sha: string): Promise<string | nu
   } catch {
     return null;
   }
+}
+
+// A new repo shows up either as a repository-create, or (more commonly in the public
+// feed) as the creation of its default branch.
+function isNewRepoCreate(e: GhEvent): boolean {
+  const p = e.payload ?? {};
+  if (p.ref_type === "repository") return true;
+  return p.ref_type === "branch" && (p.ref === "main" || p.ref === "master");
 }
 
 const TRIVIAL =
