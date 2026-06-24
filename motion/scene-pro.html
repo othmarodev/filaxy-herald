@@ -1,0 +1,224 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;background:#ffffff;overflow:hidden}
+  #stage{width:2160px;height:2700px;display:block}
+</style>
+</head>
+<body>
+<canvas id="stage" width="2160" height="2700"></canvas>
+<script>
+const W=1080, H=1350;
+const cv=document.getElementById('stage'), ctx=cv.getContext('2d');
+ctx.scale(2,2);
+
+// ---- palette (light / on white) ----
+const INK='#0f172a', SLATE='#64748b', LINE='#d6deeb';
+const IND='#4f46e5', CYAN='#06b6d4';            // energy gradient
+const C={ github:'#1f2430', engine:'#4f46e5', claude:'#d97757', safety:'#10b981', tg:'#2aabee', x:'#0f1419', mem:'#8b5cf6' };
+
+// ---- actors (chips) ----
+const E={ x:540, y:705, label:'The Engine', sub:'Vercel · runs daily, alone', col:C.engine };
+const A={
+  github:{ x:238, y:350, label:'GitHub',   sub:'you ship code',     col:C.github, icon:'git'   },
+  claude:{ x:822, y:350, label:'Claude AI',sub:'writes the post',   col:C.claude, icon:'claude' },
+  safety:{ x:858, y:705, label:'Safety',   sub:'blocks secrets',    col:C.safety, icon:'shield' },
+  tg:    { x:822, y:1060,label:'Telegram', sub:'you approve',       col:C.tg,     icon:'plane'  },
+  x:     { x:238, y:1060,label:'X',        sub:'audience grows',    col:C.x,      icon:'x'      },
+  mem:   { x:208, y:705, label:'Memory',   sub:'holds the draft',   col:C.mem,    icon:'db'     },
+};
+const SPOKES=Object.values(A);
+
+// hero token path (real engineering flow), hub = engine
+const WP=[A.github, E, A.claude, E, A.safety, E, A.tg, E, A.x];
+
+// ---- math ----
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const easeInOut=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const gauss=(d,s)=>Math.exp(-(d*d)/(2*s*s));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function hexToRgb(h){const n=parseInt(h.slice(1),16);return[n>>16&255,n>>8&255,n&255];}
+function mix(a,b,t){t=clamp(t,0,1);const A=hexToRgb(a),B=hexToRgb(b);return`rgb(${Math.round(lerp(A[0],B[0],t))},${Math.round(lerp(A[1],B[1],t))},${Math.round(lerp(A[2],B[2],t))})`;}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+// Shrinks the font until `text` fits `maxW`. Sets ctx.font and returns the size.
+function fitFont(text, maxW, weight, startPx, minPx){
+  let s=startPx;
+  for(; s>minPx; s--){ ctx.font=`${weight} ${s}px Inter, sans-serif`; if(ctx.measureText(text).width<=maxW) break; }
+  ctx.font=`${weight} ${s}px Inter, sans-serif`; return s;
+}
+
+// hero token position from phase p
+const T_IN=0.03, T_OUT=0.12;
+function heroState(p){
+  if(p<T_IN) return {pos:WP[0], alpha:clamp(p/T_IN,0,1)};
+  if(p>1-T_OUT){ const k=clamp((p-(1-T_OUT))/T_OUT,0,1); return {pos:WP[WP.length-1], alpha:1-clamp((k-.4)/.6,0,1), burst:k}; }
+  const span=1-T_IN-T_OUT, legs=WP.length-1, legDur=span/legs;
+  const li=clamp(Math.floor((p-T_IN)/legDur),0,legs-1);
+  const local=((p-T_IN)-li*legDur)/legDur;
+  const tt=easeInOut(clamp(local/0.66,0,1));
+  return {pos:{x:lerp(WP[li].x,WP[li+1].x,tt), y:lerp(WP[li].y,WP[li+1].y,tt)}, alpha:1};
+}
+
+// ---- background: white blueprint + decorative circuit ----
+function bg(){
+  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
+  let g=ctx.createRadialGradient(540,640,0,540,640,720);
+  g.addColorStop(0,'#f7f9ff'); g.addColorStop(1,'#ffffff'); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  // fine grid
+  ctx.strokeStyle='#eef2f9'; ctx.lineWidth=1;
+  for(let x=0;x<=W;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<=H;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  // decorative circuit traces in margins
+  ctx.strokeStyle='#e3e9f4'; ctx.lineWidth=3; ctx.lineCap='round';
+  const deco=[[40,260,40,150,140,150],[1040,300,1040,170,930,170],[40,1180,40,1290,180,1290],[1040,1120,1040,1280,900,1280],[540,90,540,150]];
+  for(const d of deco){ctx.beginPath();ctx.moveTo(d[0],d[1]);for(let i=2;i<d.length;i+=2)ctx.lineTo(d[i],d[i+1]);ctx.stroke();
+    ctx.fillStyle='#dbe3f1';ctx.beginPath();ctx.arc(d[d.length-2],d[d.length-1],5,0,7);ctx.fill();}
+}
+
+function header(){
+  ctx.textAlign='center';
+  ctx.fillStyle=INK; ctx.font='800 30px Inter, sans-serif';
+  ctx.fillText('HOW IT WORKS', 540, 150);
+  const g=ctx.createLinearGradient(380,0,700,0); g.addColorStop(0,IND); g.addColorStop(1,CYAN);
+  ctx.fillStyle=g; fitFont('Your code → an audience', 980, '900', 62, 40);
+  ctx.fillText('Your code → an audience', 540, 218);
+}
+function footer(){
+  ctx.textAlign='center';
+  ctx.fillStyle=SLATE; ctx.font='600 28px Inter, sans-serif';
+  ctx.fillText('No coding.  No effort.  It runs itself.', 540, H-66);
+}
+
+// ---- spokes (engine ↔ actors) + ambient flowing pulses ----
+function spokes(p, act){
+  for(const a of SPOKES){
+    // base trace
+    ctx.strokeStyle=LINE; ctx.lineWidth=6; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(E.x,E.y); ctx.lineTo(a.x,a.y); ctx.stroke();
+    // active highlight when this actor is lit
+    const k=act(a);
+    if(k>0.03){
+      ctx.save(); ctx.strokeStyle=a.col; ctx.lineWidth=6; ctx.globalAlpha=k; ctx.shadowColor=a.col; ctx.shadowBlur=16;
+      ctx.beginPath(); ctx.moveTo(E.x,E.y); ctx.lineTo(a.x,a.y); ctx.stroke(); ctx.restore();
+    }
+    // ambient pulses flowing along
+    for(let i=0;i<3;i++){
+      const f=((p*0.9)+(i/3)+a.x*0.0007)%1;
+      const px=lerp(E.x,a.x,f), py=lerp(E.y,a.y,f);
+      const col=mix(IND,CYAN,f);
+      ctx.save(); ctx.globalAlpha=0.5*Math.sin(f*Math.PI); ctx.shadowColor=col; ctx.shadowBlur=8; ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(px,py,3.4,0,7); ctx.fill(); ctx.restore();
+    }
+  }
+}
+
+// ---- gears (engine) ----
+function gear(cx,cy,R,teeth,ang,fill,hole){
+  const r=R*0.74, steps=teeth*2;
+  ctx.beginPath();
+  for(let i=0;i<=steps;i++){ const an=ang+(i/steps)*Math.PI*2; const rad=(i%2===0)?R:r;
+    const x=cx+Math.cos(an)*rad, y=cy+Math.sin(an)*rad; i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+  ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
+  ctx.fillStyle=hole; ctx.beginPath(); ctx.arc(cx,cy,R*0.34,0,7); ctx.fill();
+}
+function engineChip(p, eAct){
+  const w=320,h=210,x=E.x-w/2,y=E.y-h/2;
+  // shadow card
+  ctx.save(); ctx.shadowColor='rgba(79,70,229,.20)'; ctx.shadowBlur=40; ctx.shadowOffsetY=16;
+  ctx.fillStyle='#0f1530'; roundRect(x,y,w,h,30); ctx.fill(); ctx.restore();
+  // pins
+  ctx.fillStyle='#c9d3e8';
+  for(let i=0;i<8;i++){ ctx.fillRect(x+30+i*34, y-10, 16, 12); ctx.fillRect(x+30+i*34, y+h-2, 16, 12); }
+  // glow border
+  ctx.save(); ctx.shadowColor=IND; ctx.shadowBlur=18+26*eAct; ctx.strokeStyle=mix(IND,CYAN,.4); ctx.lineWidth=4;
+  roundRect(x,y,w,h,30); ctx.stroke(); ctx.restore();
+  // gears (spin faster when engine active)
+  const spin=p*Math.PI*2*3 + eAct*1.2;
+  gear(E.x-44, E.y-6, 56, 10, spin,        mix('#9aa6c8','#cdd6ee',.3), '#0f1530');
+  gear(E.x+52, E.y+34, 40, 9, -spin*1.25,  mix('#8e9ad0','#c3ccef',.3), '#0f1530');
+  // spark in gear hub when active
+  ctx.save(); ctx.globalAlpha=0.4+0.6*eAct; ctx.shadowColor=CYAN; ctx.shadowBlur=20*eAct;
+  ctx.fillStyle=mix(IND,CYAN,.5); ctx.beginPath(); ctx.arc(E.x-44,E.y-6,7,0,7); ctx.fill(); ctx.restore();
+  // label
+  ctx.textAlign='center';
+  ctx.fillStyle='#ffffff'; fitFont(E.label, 300, '800', 34, 22); ctx.fillText(E.label, E.x, y+h+46);
+  ctx.fillStyle=SLATE; fitFont(E.sub, 380, '500', 25, 16); ctx.fillText(E.sub, E.x, y+h+78);
+}
+
+// ---- actor chips ----
+function chip(a, act){
+  const w=246,h=116,x=a.x-w/2,y=a.y-h/2;
+  ctx.save(); ctx.shadowColor='rgba(15,23,42,.16)'; ctx.shadowBlur=24+20*act; ctx.shadowOffsetY=12;
+  ctx.fillStyle='#ffffff'; roundRect(x,y,w,h,24); ctx.fill(); ctx.restore();
+  // active color glow ring
+  if(act>0.02){ ctx.save(); ctx.shadowColor=a.col; ctx.shadowBlur=30*act; ctx.strokeStyle=a.col; ctx.lineWidth=3+3*act; ctx.globalAlpha=act; roundRect(x,y,w,h,24); ctx.stroke(); ctx.restore(); }
+  ctx.strokeStyle=mix('#e6ebf4',a.col,.15+.6*act); ctx.lineWidth=2.5; roundRect(x,y,w,h,24); ctx.stroke();
+  // icon badge
+  const bx=x+44, by=a.y;
+  ctx.save(); ctx.globalAlpha=1; ctx.fillStyle=mix('#f1f5fb',a.col,.10+.30*act);
+  ctx.beginPath(); ctx.arc(bx,by,32,0,7); ctx.fill();
+  drawIcon(a.icon, bx, by, mix(a.col,'#0b1220',0)); ctx.restore();
+  // text (auto-fit so it never overflows the chip)
+  ctx.textAlign='left';
+  const tx=x+86, availW=(x+w-16)-tx;
+  fitFont(a.label, availW, '800', 31, 19); ctx.fillStyle=INK; ctx.fillText(a.label, tx, a.y-3);
+  fitFont(a.sub, availW, '500', 21, 14); ctx.fillStyle=mix(SLATE, a.col, .25*act); ctx.fillText(a.sub, tx, a.y+28);
+}
+
+function drawIcon(kind,x,y,col){
+  ctx.save(); ctx.translate(x,y); ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=4; ctx.lineCap='round'; ctx.lineJoin='round';
+  if(kind==='git'){ ctx.beginPath(); ctx.moveTo(-10,-12); ctx.lineTo(-10,12); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-10,-12,5,0,7); ctx.stroke(); ctx.beginPath(); ctx.arc(-10,12,5,0,7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-10,-2); ctx.quadraticCurveTo(-10,8,10,8); ctx.stroke(); ctx.beginPath(); ctx.arc(12,8,5,0,7); ctx.stroke(); }
+  else if(kind==='claude'){ for(let i=0;i<8;i++){ const a=i/8*Math.PI*2; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(Math.cos(a)*14,Math.sin(a)*14); ctx.stroke(); } }
+  else if(kind==='shield'){ ctx.beginPath(); ctx.moveTo(0,-15); ctx.lineTo(13,-8); ctx.lineTo(13,3); ctx.quadraticCurveTo(13,14,0,17); ctx.quadraticCurveTo(-13,14,-13,3); ctx.lineTo(-13,-8); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-6,0); ctx.lineTo(-1,6); ctx.lineTo(7,-6); ctx.stroke(); }
+  else if(kind==='plane'){ ctx.beginPath(); ctx.moveTo(-14,-2); ctx.lineTo(15,-13); ctx.lineTo(6,15); ctx.lineTo(0,3); ctx.closePath(); ctx.fill(); }
+  else if(kind==='x'){ ctx.lineWidth=4.6; ctx.beginPath(); ctx.moveTo(-11,-12); ctx.lineTo(11,12); ctx.stroke(); ctx.beginPath(); ctx.moveTo(11,-12); ctx.lineTo(-11,12); ctx.stroke(); }
+  else if(kind==='db'){ ctx.beginPath(); ctx.ellipse(0,-9,13,5,0,0,7); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-13,-9); ctx.lineTo(-13,9); ctx.stroke(); ctx.beginPath(); ctx.moveTo(13,-9); ctx.lineTo(13,9); ctx.stroke(); ctx.beginPath(); ctx.ellipse(0,9,13,5,0,0,Math.PI); ctx.stroke(); }
+  ctx.restore();
+}
+
+function heroToken(s){
+  if(s.alpha<=0.01) return;
+  const col=mix(IND,CYAN,(s.pos.y-200)/1000);
+  ctx.save(); ctx.globalAlpha=s.alpha;
+  for(let i=1;i<=6;i++){ ctx.globalAlpha=s.alpha*(1-i/7)*0.55; ctx.fillStyle=col; ctx.beginPath(); ctx.arc(s.pos.x,s.pos.y,11-i,0,7); ctx.fill(); }
+  ctx.globalAlpha=s.alpha; ctx.shadowColor=col; ctx.shadowBlur=26; ctx.fillStyle='#ffffff';
+  ctx.beginPath(); ctx.arc(s.pos.x,s.pos.y,9,0,7); ctx.fill();
+  ctx.lineWidth=3; ctx.strokeStyle=col; ctx.beginPath(); ctx.arc(s.pos.x,s.pos.y,9,0,7); ctx.stroke();
+  ctx.restore();
+}
+function burst(s){
+  if(!s.burst) return; const k=s.burst, a=A.x;
+  for(let i=0;i<18;i++){ const an=i/18*Math.PI*2, d=easeInOut(k)*150;
+    ctx.globalAlpha=(1-k)*.85; ctx.fillStyle=mix(IND,CYAN,i/18);
+    ctx.beginPath(); ctx.arc(a.x+Math.cos(an)*d, a.y+Math.sin(an)*d, 5*(1-k)+1.5,0,7); ctx.fill(); }
+  ctx.globalAlpha=1;
+}
+
+function renderFrame(p){
+  const s=heroState(p);
+  const act=(a)=> gauss(dist(s.pos,a), 70) * s.alpha;
+  const eAct=gauss(dist(s.pos,E),80);
+  bg(); header();
+  spokes(p, act);
+  for(const a of SPOKES) chip(a, act(a));
+  engineChip(p, eAct);
+  heroToken(s); burst(s);
+  footer();
+}
+window.renderFrame=renderFrame;
+
+let start=null;
+function loop(now){ if(window.CAPTURING) return; if(start===null)start=now; renderFrame(((now-start)/1000/13)%1); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

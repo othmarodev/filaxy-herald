@@ -1,0 +1,10 @@
+import { chromium } from "playwright";
+const root = decodeURIComponent(new URL("../motion/", import.meta.url).pathname);
+const b = await chromium.launch();
+const pg = await b.newPage({ viewport: { width: 980, height: 800 }, deviceScaleFactor: 2 });
+await pg.goto("file://" + root + "telegram-mock.html");
+await pg.evaluate(() => (document as any).fonts.ready);
+await pg.waitForTimeout(600);
+await pg.locator("#wrap").screenshot({ path: root + "../assets/telegram-approval.png" });
+await b.close();
+console.log("ok → assets/telegram-approval.png");

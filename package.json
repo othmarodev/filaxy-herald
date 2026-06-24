@@ -1,0 +1,23 @@
+{
+  "name": "filaxy-herald",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Turns your GitHub activity into curated build-in-public posts on X — with AI-written copy, branded images, and a one-tap Telegram approval. Self-hosted, runs free on Vercel.",
+  "license": "MIT",
+  "author": "Othmaro Fallas Rojas (@Othmaro_dev)",
+  "homepage": "https://github.com/othmarodev/filaxy-herald",
+  "scripts": {
+    "dry-run": "tsx scripts/dry-run.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "playwright": "^1.61.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "@vercel/og": "^0.11.1",
+    "twitter-api-v2": "^1.29.0"
+  }
+}

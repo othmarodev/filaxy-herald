@@ -1,0 +1,247 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;background:#0b1020;overflow:hidden}
+  /* render at 2x for supersampled crispness; ffmpeg downscales to 1080x1350 */
+  #stage{width:2160px;height:2700px;display:block}
+</style>
+</head>
+<body>
+<canvas id="stage" width="2160" height="2700"></canvas>
+<script>
+const W = 1080, H = 1350;                 // logical units
+const cv = document.getElementById('stage');
+const ctx = cv.getContext('2d');
+ctx.scale(2, 2);                          // logical → device pixels
+
+const VIOLET = '#8b5cf6', SKY = '#38bdf8';
+const INK = '#e7ecf5', MUTED = '#8a98b5';
+
+// ---- pipeline geometry ----
+const RAIL_X = 250;
+const N0 = 360, N5 = 1180;
+const STAGES = [
+  { t: 'You ship code',     s: 'commit · release on GitHub',  icon: 'code'   },
+  { t: 'Bot reads activity',s: 'your public repos, daily',    icon: 'scan'   },
+  { t: 'Claude writes it',  s: 'a real build-in-public post', icon: 'spark'  },
+  { t: 'Safety check',      s: 'no keys · no secrets · no bugs', icon: 'shield' },
+  { t: 'You approve',       s: 'one tap on Telegram',         icon: 'check'  },
+  { t: 'Live on X',         s: 'your audience grows',         icon: 'x'      },
+];
+STAGES.forEach((n, i) => { n.y = N0 + (N5 - N0) * i / (STAGES.length - 1); });
+
+// ---- easing ----
+const easeInOut = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const gauss = (d, s) => Math.exp(-(d*d)/(2*s*s));
+
+// ambient flow particles (seamless loop: constant speed, modulo)
+const PARTS = Array.from({length: 26}, (_, i) => ({ off: i / 26, sp: 0.9 + (i % 3) * 0.12, r: 2 + (i % 4) }));
+
+function bg() {
+  ctx.fillStyle = '#0b1020';
+  ctx.fillRect(0, 0, W, H);
+  let g = ctx.createRadialGradient(180, 120, 0, 180, 120, 760);
+  g.addColorStop(0, 'rgba(139,92,246,.28)'); g.addColorStop(1, 'rgba(139,92,246,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  g = ctx.createRadialGradient(980, 1280, 0, 980, 1280, 820);
+  g.addColorStop(0, 'rgba(56,189,248,.22)'); g.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // faint grid
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 60){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 60){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+}
+
+function header() {
+  ctx.textAlign = 'left';
+  // dot mark
+  const g = ctx.createLinearGradient(80, 110, 130, 160);
+  g.addColorStop(0, VIOLET); g.addColorStop(1, SKY);
+  ctx.fillStyle = g; roundRect(80, 96, 54, 54, 16); ctx.fill();
+  ctx.fillStyle = INK; ctx.font = '800 64px Inter, system-ui, sans-serif';
+  ctx.fillText('repo', 156, 150);
+  const gx = ctx.createLinearGradient(286, 0, 420, 0);
+  gx.addColorStop(0, VIOLET); gx.addColorStop(1, SKY);
+  ctx.fillStyle = gx; ctx.fillText('→X', 286, 150);
+  ctx.fillStyle = MUTED; ctx.font = '500 30px Inter, system-ui, sans-serif';
+  ctx.fillText('your GitHub work → posts on X, automatically', 84, 210);
+}
+
+function pipe(p) {
+  // base rail
+  const g = ctx.createLinearGradient(0, N0, 0, N5);
+  g.addColorStop(0, VIOLET); g.addColorStop(1, SKY);
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(RAIL_X, N0); ctx.lineTo(RAIL_X, N5); ctx.stroke();
+  // glowing gradient rail
+  ctx.save(); ctx.shadowColor = SKY; ctx.shadowBlur = 18;
+  ctx.strokeStyle = g; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(RAIL_X, N0); ctx.lineTo(RAIL_X, N5); ctx.stroke();
+  ctx.restore();
+  // ambient particles flowing down
+  for (const pt of PARTS) {
+    const f = (p * pt.sp + pt.off) % 1;
+    const y = lerp(N0, N5, f);
+    const col = mix(VIOLET, SKY, f);
+    ctx.save(); ctx.globalAlpha = .5 + .5 * Math.sin(f * Math.PI);
+    ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(RAIL_X, y, pt.r, 0, 7); ctx.fill(); ctx.restore();
+  }
+}
+
+function nodes(heroY) {
+  STAGES.forEach((n) => {
+    const act = gauss(heroY - n.y, 46);      // 0..1 activation as hero passes
+    const col = mix(VIOLET, SKY, (n.y - N0) / (N5 - N0));
+    // chip
+    ctx.save();
+    ctx.shadowColor = col; ctx.shadowBlur = lerp(8, 40, act);
+    ctx.fillStyle = '#0e1530';
+    roundRect(RAIL_X - 46, n.y - 46, 92, 92, 26); ctx.fill();
+    ctx.restore();
+    // activation ring
+    ctx.strokeStyle = col; ctx.lineWidth = lerp(2.5, 6, act);
+    ctx.globalAlpha = lerp(.35, 1, act);
+    roundRect(RAIL_X - 46, n.y - 46, 92, 92, 26); ctx.stroke();
+    ctx.globalAlpha = 1;
+    // icon
+    drawIcon(n.icon, RAIL_X, n.y, 26, mix('#aeb9d6', '#ffffff', act));
+    // labels
+    ctx.textAlign = 'left';
+    ctx.fillStyle = mix('#c8d2ea', '#ffffff', act);
+    ctx.font = '700 40px Inter, system-ui, sans-serif';
+    ctx.fillText(n.t, RAIL_X + 80, n.y - 4);
+    ctx.fillStyle = mix('#71809e', '#9fb0d2', act);
+    ctx.font = '500 27px Inter, system-ui, sans-serif';
+    ctx.fillText(n.s, RAIL_X + 80, n.y + 34);
+  });
+}
+
+function hero(p) {
+  // fade in (start) and out (end) so the loop is seamless
+  const appear = clamp(p / 0.06, 0, 1);
+  const vanish = 1 - clamp((p - 0.9) / 0.1, 0, 1);
+  const alpha = appear * vanish;
+  if (alpha <= 0.001) return null;
+  const travel = easeInOut(clamp((p - 0.06) / 0.80, 0, 1));
+  const y = lerp(STAGES[0].y, STAGES[5].y, travel);
+  const col = mix(VIOLET, SKY, travel);
+  // trail
+  for (let i = 1; i <= 7; i++) {
+    ctx.globalAlpha = alpha * (1 - i / 8) * 0.5;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(RAIL_X, y - i * 9, 10 - i, 0, 7); ctx.fill();
+  }
+  // comet head
+  ctx.globalAlpha = alpha;
+  ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 34; ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(RAIL_X, y, 14, 0, 7); ctx.fill(); ctx.restore();
+  ctx.globalAlpha = 1;
+  return y;
+}
+
+function burst(p) {
+  // celebratory particles at the X node when the packet arrives
+  const k = clamp((p - 0.82) / 0.13, 0, 1);
+  if (k <= 0 || k >= 1) return;
+  const n = STAGES[5];
+  const e = easeInOut(k);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const d = e * 120;
+    ctx.globalAlpha = (1 - k) * .9;
+    ctx.fillStyle = mix(VIOLET, SKY, i / 16);
+    ctx.beginPath(); ctx.arc(RAIL_X + Math.cos(a) * d, n.y + Math.sin(a) * d, 5 * (1 - k) + 1, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // "+audience" pop
+  ctx.globalAlpha = Math.sin(k * Math.PI);
+  ctx.fillStyle = SKY; ctx.textAlign = 'left';
+  ctx.font = '800 34px Inter, system-ui, sans-serif';
+  ctx.fillText('+ audience', RAIL_X + 80, n.y + 86);
+  ctx.globalAlpha = 1;
+}
+
+function footer() {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = MUTED; ctx.font = '600 28px Inter, system-ui, sans-serif';
+  ctx.fillText('@Othmaro_dev · build in public, on autopilot', W / 2, H - 54);
+}
+
+// ---- icon paths ----
+function drawIcon(kind, x, y, s, color) {
+  ctx.save();
+  ctx.translate(x, y); ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.lineWidth = 4.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (kind === 'code') {
+    ctx.beginPath(); ctx.moveTo(-6,-9); ctx.lineTo(-16,0); ctx.lineTo(-6,9); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6,-9); ctx.lineTo(16,0); ctx.lineTo(6,9); ctx.stroke();
+  } else if (kind === 'scan') {
+    ctx.beginPath(); ctx.arc(-3,-3,11,0,7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6,6); ctx.lineTo(15,15); ctx.stroke();
+  } else if (kind === 'spark') {
+    ctx.beginPath();
+    ctx.moveTo(0,-16); ctx.quadraticCurveTo(2,-2,16,0); ctx.quadraticCurveTo(2,2,0,16);
+    ctx.quadraticCurveTo(-2,2,-16,0); ctx.quadraticCurveTo(-2,-2,0,-16); ctx.fill();
+  } else if (kind === 'shield') {
+    ctx.beginPath(); ctx.moveTo(0,-16); ctx.lineTo(14,-9); ctx.lineTo(14,3);
+    ctx.quadraticCurveTo(14,14,0,18); ctx.quadraticCurveTo(-14,14,-14,3);
+    ctx.lineTo(-14,-9); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-6,0); ctx.lineTo(-1,6); ctx.lineTo(8,-6); ctx.stroke();
+  } else if (kind === 'check') {
+    ctx.beginPath(); ctx.arc(0,0,15,0,7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-7,1); ctx.lineTo(-1,8); ctx.lineTo(8,-6); ctx.stroke();
+  } else if (kind === 'x') {
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-13,-14); ctx.lineTo(13,14); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(13,-14); ctx.lineTo(-13,14); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- helpers ----
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+function hexToRgb(h){ const n=parseInt(h.slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
+function mix(a, b, t){
+  t = clamp(t,0,1); const A=hexToRgb(a), B=hexToRgb(b);
+  return `rgb(${Math.round(lerp(A[0],B[0],t))},${Math.round(lerp(A[1],B[1],t))},${Math.round(lerp(A[2],B[2],t))})`;
+}
+// ---- frame ----
+function renderFrame(p) {
+  bg();
+  header();
+  pipe(p);
+  const hy = hero(p);
+  nodes(hy === null ? -999 : hy);
+  burst(p);
+  footer();
+}
+window.renderFrame = renderFrame;
+
+// live preview (pauses itself during frame capture so it can't overwrite frames)
+let start = null;
+function loop(now){
+  if (window.CAPTURING) return;
+  if (start === null) start = now;
+  renderFrame(((now - start) / 1000 / 9) % 1);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

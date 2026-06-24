@@ -1,0 +1,13 @@
+node_modules/
+.vercel/
+.env
+.env.local
+.env*.local
+*.log
+.DS_Store
+
+# build / capture artifacts (the README demo lives in assets/)
+out/
+motion/frames*/
+motion/*.mp4
+motion/*.gif
