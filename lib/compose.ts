@@ -6,6 +6,7 @@ export interface DayEvent {
   repo: string; // owner/name
   summary: string; // human headline from classify.ts
   url?: string; // link to the repo / release
+  details?: string; // extra context (e.g. a new repo's description + README) for the writer
 }
 
 export interface ComposeOptions {
@@ -23,6 +24,17 @@ Voice:
 - Confident but human. Zero buzzwords, zero hype, zero hashtags spam (0-1 hashtag max).
 - At most one emoji, and only if it earns its place.
 
+TONE — ALWAYS POSITIVE (this is a hard rule):
+- Every post ANNOUNCES a feature, improvement, launch, or win. Frame everything as progress and value.
+- NEVER self-deprecating, never complain, never frame the author or his accounts negatively
+  (no "my X is dead/a graveyard", no "I'm bad at X", no problems framed as negatives). Lead with the upside.
+- Sell the value, celebrate the progress. Make people excited about what was built.
+
+NEW PROJECT/REPO posts:
+- When announcing a new repo, USE the provided repo context (description + README) to explain
+  WHAT it does and WHY it exists — the problem it solves and who it helps — as an exciting launch.
+- Never write a bland "new public repo: X". Tell people why they should care.
+
 Rules:
 - A single post must be under 280 characters.
 - If the day has several meaningful things, write a short thread (2-4 tweets) instead of cramming.
@@ -38,9 +50,11 @@ SAFETY — never include, hint at, or reference:
 Keep it about the WIN (the feature/progress), never the internals.`;
 
 export function buildUserPrompt(events: DayEvent[], lang: "en" | "es"): string {
-  const lines = events.map(
-    (e) => `- [${e.kind}] ${e.repo}: ${e.summary}${e.url ? ` (${e.url})` : ""}`,
-  );
+  const lines = events.map((e) => {
+    let s = `- [${e.kind}] ${e.repo}: ${e.summary}${e.url ? ` (${e.url})` : ""}`;
+    if (e.details) s += `\n  Context (read this to explain what it is and why it exists):\n  ${e.details.replace(/\n/g, "\n  ")}`;
+    return s;
+  });
   return [
     `Language: ${lang === "es" ? "Spanish (casual, natural)" : "English"}.`,
     `Today's GitHub activity:`,

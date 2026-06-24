@@ -69,9 +69,9 @@ export async function fetchRecentActivity(
     } else if (e.type === "CreateEvent" && isNewRepoCreate(e)) {
       // GitHub's public feed surfaces a brand-new repo as the creation of its default
       // branch (ref_type "branch", ref main/master), NOT as ref_type "repository".
-      out.push({ kind: "new-repo", repo, url, summary: `New public repo: ${repo}` });
+      out.push({ kind: "new-repo", repo, url, summary: `New public repo: ${repo}`, details: await repoContext(repo) });
     } else if (e.type === "PublicEvent") {
-      out.push({ kind: "new-repo", repo, url, summary: `Open-sourced: ${repo}` });
+      out.push({ kind: "new-repo", repo, url, summary: `Open-sourced: ${repo}`, details: await repoContext(repo) });
     } else if (e.type === "PushEvent") {
       const branch = (e.payload?.ref ?? "").replace("refs/heads/", "");
       if (branch !== "main" && branch !== "master") continue;
@@ -93,6 +93,32 @@ export async function fetchRecentActivity(
   }
 
   return out;
+}
+
+// For a new repo, fetch its description + README so the writer can explain WHY it exists.
+async function repoContext(repo: string): Promise<string> {
+  let description = "";
+  let readme = "";
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: ghHeaders() });
+    if (r.ok) description = ((await r.json()) as any).description ?? "";
+  } catch {}
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/readme`, { headers: ghHeaders() });
+    if (r.ok) {
+      const d: any = await r.json();
+      if (d.content) readme = decodeBase64(d.content).slice(0, 1800);
+    }
+  } catch {}
+  return [description && `Description: ${description}`, readme && `README:\n${readme}`]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function decodeBase64(b64: string): string {
+  const bin = atob(b64.replace(/\s/g, ""));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
 }
 
 async function isOwnNonFork(repo: string): Promise<boolean> {
