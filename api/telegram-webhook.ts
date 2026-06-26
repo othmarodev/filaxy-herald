@@ -8,6 +8,26 @@ interface Pending {
   text: string;
   cardB64: string;
   mime?: string; // "image/png" (card) or "image/jpeg" (your screenshot)
+  themeId?: string; // card palette id, recorded to history on publish
+  emoji?: string; // card emoji, recorded to history on publish
+}
+
+// History keys + sizes — kept in sync with lib/history.ts (this file is
+// intentionally self-contained, so the literals are duplicated here).
+const HIST_TEXTS = "hist:texts";
+const HIST_PALETTES = "hist:palettes";
+const HIST_EMOJIS = "hist:emojis";
+const KEEP_TEXTS = 10;
+const KEEP_PALETTES = 6;
+const KEEP_EMOJIS = 12;
+
+function emojisIn(s: string): string[] {
+  return s.match(/\p{Extended_Pictographic}/gu) ?? [];
+}
+
+async function pushHist(key: string, value: string, keep: number) {
+  await redis(["LPUSH", key, value]);
+  await redis(["LTRIM", key, 0, keep - 1]);
 }
 
 const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL!;
@@ -136,6 +156,15 @@ export default async function handler(req: any, res: any) {
     const tweet = await x.v2.tweet({ text: pending.text, ...(media ? { media } : {}) });
     const url = `https://x.com/Othmaro_dev/status/${tweet.data.id}`;
     await redis(["DEL", key]);
+    // Record to history so the next post/card never repeats this one's text/palette/emojis.
+    try {
+      await pushHist(HIST_TEXTS, pending.text, KEEP_TEXTS);
+      if (pending.themeId) await pushHist(HIST_PALETTES, pending.themeId, KEEP_PALETTES);
+      const emojis = new Set([...(pending.emoji ? [pending.emoji] : []), ...emojisIn(pending.text)]);
+      for (const e of emojis) await pushHist(HIST_EMOJIS, e, KEEP_EMOJIS);
+    } catch (e) {
+      console.error("[webhook] history update failed:", e);
+    }
     await removeButtons(token, chatId, messageId, `✅ Publicado: ${url}`);
   } catch (err: any) {
     const detail = err?.data ? JSON.stringify(err.data) : err.message;

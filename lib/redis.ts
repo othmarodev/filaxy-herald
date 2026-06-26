@@ -26,3 +26,15 @@ export async function getJSON<T>(key: string): Promise<T | null> {
 export async function del(key: string): Promise<void> {
   await cmd(["DEL", key]);
 }
+
+// --- History lists (most-recent-first), used to avoid repeating posts/emojis/palettes ---
+
+export async function pushHistory(key: string, value: string, keep: number): Promise<void> {
+  await cmd(["LPUSH", key, value]);
+  await cmd(["LTRIM", key, 0, keep - 1]);
+}
+
+export async function getHistory(key: string): Promise<string[]> {
+  const r = await cmd(["LRANGE", key, 0, -1]);
+  return Array.isArray(r) ? r : [];
+}

@@ -6,8 +6,10 @@
 import { composeAnnouncement } from "../lib/compose";
 import { screenContent } from "../lib/safety";
 import { renderCardPng } from "../lib/card-og";
-import { setJSON } from "../lib/redis";
+import { setJSON, getHistory } from "../lib/redis";
 import { sendForApprovalKeyed, notify } from "../lib/telegram";
+import { pickCardTheme } from "../lib/card-theme";
+import { HIST_TEXTS, HIST_PALETTES, HIST_EMOJIS } from "../lib/history";
 
 export const config = { runtime: "edge" };
 
@@ -38,7 +40,8 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   // 1. Write the post, then ALWAYS append the GitHub profile link (private repo → profile, never the repo).
-  const draft = await composeAnnouncement(project, description, { apiKey, lang: "en" });
+  const recentPosts = await getHistory(HIST_TEXTS).catch(() => [] as string[]);
+  const draft = await composeAnnouncement(project, description, { apiKey, lang: "en", recentPosts });
   const text = `${draft}\n\ngithub.com/othmarodev`;
 
   // 2. SAFETY GATE — block anything sensitive before it can ever reach approval.
@@ -55,6 +58,7 @@ export default async function handler(req: Request): Promise<Response> {
   // 3. Image: your attached screenshot wins; otherwise fall back to the branded card.
   let cardB64 = "";
   let mime = "image/png";
+  let announceTheme: ReturnType<typeof pickCardTheme> | undefined;
   const photoFileId = body.photoFileId;
   if (photoFileId) {
     try {
@@ -71,13 +75,24 @@ export default async function handler(req: Request): Promise<Response> {
         .trim()
         .slice(0, 120);
     try {
-      const png = await renderCardPng({
+      const usedPalettes = await getHistory(HIST_PALETTES).catch(() => [] as string[]);
+      const usedEmojis = await getHistory(HIST_EMOJIS).catch(() => [] as string[]);
+      announceTheme = pickCardTheme({
         repo: project,
-        badge: "Shipped",
-        title: cardTitle,
-        handle: "@Othmaro_dev",
-        footer: "github.com/othmarodev", // private products: profile link, never the repo
+        kind: "release",
+        exclude: usedPalettes,
+        excludeEmojis: usedEmojis,
       });
+      const png = await renderCardPng(
+        {
+          repo: project,
+          badge: "Shipped",
+          title: cardTitle,
+          handle: "@Othmaro_dev",
+          footer: "github.com/othmarodev", // private products: profile link, never the repo
+        },
+        announceTheme,
+      );
       cardB64 = u8ToB64(png);
     } catch (err) {
       console.error("[announce] card render failed:", err);
@@ -86,7 +101,11 @@ export default async function handler(req: Request): Promise<Response> {
 
   // 4. Queue + send to Telegram for approval.
   const key = `pending:${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
-  await setJSON(key, { text, cardB64, mime }, 24 * 60 * 60);
+  await setJSON(
+    key,
+    { text, cardB64, mime, themeId: announceTheme?.id, emoji: announceTheme?.emoji },
+    24 * 60 * 60,
+  );
 
   if (cardB64) {
     await sendForApprovalKeyed(tgToken, chatId, b64ToU8(cardB64), text, key);

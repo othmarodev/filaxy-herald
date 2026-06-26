@@ -13,6 +13,7 @@ export interface ComposeOptions {
   apiKey: string;
   model?: string;
   lang?: "en" | "es";
+  recentPosts?: string[]; // recent published posts the new one must NOT resemble
 }
 
 const SYSTEM = `You write build-in-public posts for X (Twitter) for an indie developer.
@@ -22,7 +23,13 @@ Voice:
 - Lead with the interesting part (what changed, why it matters, a number), never "I pushed N commits".
 - Specific and concrete. Show the work or the reason behind it.
 - Confident but human. Zero buzzwords, zero hype, zero hashtags spam (0-1 hashtag max).
-- At most one emoji, and only if it earns its place.
+- Use 1-2 emojis that fit naturally and ADD personality.
+
+VARIETY — never repeat yourself (this is a hard rule):
+- Your post must be CLEARLY DIFFERENT from the recent posts listed in the prompt: a different
+  opening line, different sentence structure, and a different angle. Never echo their phrasing.
+- Use DIFFERENT emojis than the recent posts — do not reuse any emoji that appears in them.
+- Two posts that read alike will be rejected by X as duplicate content, so make each one fresh.
 
 TONE — ALWAYS POSITIVE (this is a hard rule):
 - Every post ANNOUNCES a feature, improvement, launch, or win. Frame everything as progress and value.
@@ -49,7 +56,19 @@ SAFETY — never include, hint at, or reference:
 - Anything that could embarrass or damage the Filaxy or Othmarodev brand.
 Keep it about the WIN (the feature/progress), never the internals.`;
 
-export function buildUserPrompt(events: DayEvent[], lang: "en" | "es"): string {
+// Renders the "do not resemble these" block from recent published posts.
+function avoidBlock(recentPosts?: string[]): string[] {
+  if (!recentPosts?.length) return [];
+  const list = recentPosts.slice(0, 6).map((p, i) => `  ${i + 1}. ${p.replace(/\n+/g, " ").slice(0, 200)}`);
+  return [
+    ``,
+    `RECENT POSTS — your new post must NOT resemble any of these (different opening,`,
+    `different structure, different angle, different emojis):`,
+    list.join("\n"),
+  ];
+}
+
+export function buildUserPrompt(events: DayEvent[], lang: "en" | "es", recentPosts?: string[]): string {
   const lines = events.map((e) => {
     let s = `- [${e.kind}] ${e.repo}: ${e.summary}${e.url ? ` (${e.url})` : ""}`;
     if (e.details) s += `\n  Context (read this to explain what it is and why it exists):\n  ${e.details.replace(/\n/g, "\n  ")}`;
@@ -59,6 +78,7 @@ export function buildUserPrompt(events: DayEvent[], lang: "en" | "es"): string {
     `Language: ${lang === "es" ? "Spanish (casual, natural)" : "English"}.`,
     `Today's GitHub activity:`,
     lines.join("\n"),
+    ...avoidBlock(recentPosts),
     ``,
     `Write the post. If it's a thread, separate tweets with a line of "---".`,
     `Return ONLY the post text, nothing else.`,
@@ -77,6 +97,7 @@ export async function composeAnnouncement(
     `ALWAYS write the post in ENGLISH, even if my description below is in Spanish.`,
     `Project: ${project}`,
     `What I just shipped: ${description}`,
+    ...avoidBlock(opts.recentPosts),
     ``,
     `Write a single build-in-public post announcing this. Keep it to the win.`,
     `This may be a PRIVATE product — do NOT include any GitHub link or repo URL,`,
@@ -92,7 +113,7 @@ export async function composePost(
   opts: ComposeOptions,
 ): Promise<string> {
   const lang = opts.lang ?? "en";
-  return callClaude(opts.apiKey, opts.model ?? "claude-sonnet-4-6", buildUserPrompt(events, lang));
+  return callClaude(opts.apiKey, opts.model ?? "claude-sonnet-4-6", buildUserPrompt(events, lang, opts.recentPosts));
 }
 
 async function callClaude(apiKey: string, model: string, userContent: string): Promise<string> {

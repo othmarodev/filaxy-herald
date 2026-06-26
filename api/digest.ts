@@ -5,9 +5,11 @@ import { fetchRecentActivity } from "../lib/github";
 import { composePost } from "../lib/compose";
 import { screenContent } from "../lib/safety";
 import { renderCardPng } from "../lib/card-og";
-import { setJSON } from "../lib/redis";
+import { setJSON, getHistory } from "../lib/redis";
 import { sendForApprovalKeyed, notify } from "../lib/telegram";
 import { parseAllowlist } from "../lib/security";
+import { pickCardTheme } from "../lib/card-theme";
+import { HIST_TEXTS, HIST_PALETTES, HIST_EMOJIS } from "../lib/history";
 
 export const config = { runtime: "edge" };
 
@@ -39,13 +41,22 @@ export default async function handler(req: Request): Promise<Response> {
     byRepo.set(e.repo, arr);
   }
 
+  // History for anti-repetition: recent texts (so Claude differs) + recent
+  // palettes/emojis (so cards vary). Palettes/emojis used THIS run are also
+  // tracked locally so two repos in the same digest never collide.
+  const recentPosts = await getHistory(HIST_TEXTS).catch(() => [] as string[]);
+  const usedPalettes = await getHistory(HIST_PALETTES).catch(() => [] as string[]);
+  const usedEmojis = await getHistory(HIST_EMOJIS).catch(() => [] as string[]);
+  const runPalettes: string[] = [];
+  const runEmojis: string[] = [];
+
   let queued = 0;
   for (const [repo, repoEvents] of byRepo) {
     const primary = repoEvents.sort(rank)[0]!;
     const shortRepo = repo.split("/")[1] ?? repo;
 
     // Compose this repo's post, then ALWAYS append its full repo link.
-    const body = await composePost(repoEvents, { apiKey, lang: "en" });
+    const body = await composePost(repoEvents, { apiKey, lang: "en", recentPosts });
     const text = `${body}\n\n${primary.url}`;
 
     // SAFETY GATE per post (a commit message could leak a secret).
@@ -55,21 +66,30 @@ export default async function handler(req: Request): Promise<Response> {
       continue;
     }
 
+    // Pick a fresh visual theme: never a palette used recently or earlier this run.
+    const theme = pickCardTheme({
+      repo: shortRepo,
+      kind: primary.kind,
+      exclude: [...usedPalettes, ...runPalettes],
+      excludeEmojis: [...usedEmojis, ...runEmojis],
+    });
+    runPalettes.push(theme.id);
+    runEmojis.push(theme.emoji);
+
     let cardB64 = "";
     try {
-      const png = await renderCardPng({
-        repo: shortRepo,
-        badge: badgeFor(primary.kind),
-        title: primary.summary,
-        handle: "@Othmaro_dev",
-      });
+      const png = await renderCardPng(
+        { repo: shortRepo, badge: badgeFor(primary.kind), title: primary.summary, handle: "@Othmaro_dev" },
+        theme,
+      );
       cardB64 = u8ToB64(png);
     } catch (err) {
       console.error(`[digest] card render failed for ${repo}:`, err);
     }
 
     const key = `pending:${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
-    await setJSON(key, { text, cardB64, mime: "image/png" }, 24 * 60 * 60);
+    // Store theme id + emoji so the webhook can record them to history on publish.
+    await setJSON(key, { text, cardB64, mime: "image/png", themeId: theme.id, emoji: theme.emoji }, 24 * 60 * 60);
 
     if (cardB64) {
       await sendForApprovalKeyed(tgToken, chatId, b64ToU8(cardB64), text, key);

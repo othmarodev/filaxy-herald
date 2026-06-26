@@ -3,6 +3,7 @@
 
 import { ImageResponse } from "@vercel/og";
 import { cardFooter, type CardData } from "./card";
+import { pickCardTheme, type CardTheme } from "./card-theme";
 
 const FONT = "https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.0/files";
 
@@ -26,8 +27,11 @@ const el = (type: string, style: Record<string, unknown>, children?: unknown) =>
   props: { style, ...(children !== undefined ? { children } : {}) },
 });
 
-export async function renderCardPng(d: CardData): Promise<Uint8Array> {
+export async function renderCardPng(d: CardData, theme?: CardTheme): Promise<Uint8Array> {
   const fonts = await loadFonts();
+  // Fall back to a per-repo theme if the caller didn't pick one.
+  const t = theme ?? pickCardTheme({ repo: d.repo });
+  const badgeLabel = `${t.emoji} ${d.badge}`;
 
   const tree = el(
     "div",
@@ -38,39 +42,43 @@ export async function renderCardPng(d: CardData): Promise<Uint8Array> {
       flexDirection: "column",
       justifyContent: "space-between",
       padding: "72px 80px",
-      background: "linear-gradient(135deg, #0b1020 0%, #131a33 100%)",
+      background: t.bg,
       fontFamily: "Inter",
-      color: "#e7ecf5",
+      color: t.ink,
     },
     [
       // top row
       el("div", { display: "flex", alignItems: "center" }, [
         el("div", {
           width: "34px", height: "34px", borderRadius: "10px", marginRight: "16px",
-          background: "linear-gradient(135deg, #8b5cf6, #38bdf8)",
+          background: `linear-gradient(135deg, ${t.accentFrom}, ${t.accentTo})`,
         }),
-        el("div", { fontSize: "26px", fontWeight: 700 }, d.handle),
+        el("div", { fontSize: "26px", fontWeight: 700, color: t.ink }, d.handle),
         el("div", {
-          marginLeft: "auto", fontSize: "17px", fontWeight: 700, letterSpacing: "3px", color: "#93a1b5",
+          marginLeft: "auto", fontSize: "17px", fontWeight: 700, letterSpacing: "3px", color: t.bip,
         }, "BUILD IN PUBLIC"),
       ]),
       // middle
       el("div", { display: "flex", flexDirection: "column" }, [
         el("div", {
           display: "flex", alignSelf: "flex-start", fontSize: "22px", fontWeight: 700,
-          letterSpacing: "1px", color: "#d8e7ff", padding: "10px 22px", borderRadius: "999px",
-          border: "1px solid #6d4fd0", background: "rgba(139,92,246,0.14)", marginBottom: "26px",
+          letterSpacing: "1px", color: t.badgeText, padding: "10px 22px", borderRadius: "999px",
+          border: `1px solid ${t.badgeBorder}`, background: t.badgeBg, marginBottom: "26px",
           textTransform: "uppercase",
-        }, d.badge),
-        el("div", { fontSize: "88px", fontWeight: 700, lineHeight: 1.02, color: "#ffffff" }, d.repo),
-        el("div", { fontSize: "36px", fontWeight: 400, color: "#93a1b5", marginTop: "22px", lineHeight: 1.3 }, d.title),
+        }, badgeLabel),
+        el("div", {
+          fontSize: "88px", fontWeight: 700, lineHeight: 1.02,
+          backgroundImage: `linear-gradient(120deg, ${t.repoFrom} 30%, ${t.repoTo})`,
+          backgroundClip: "text", color: "transparent",
+        }, d.repo),
+        el("div", { fontSize: "36px", fontWeight: 400, color: t.muted, marginTop: "22px", lineHeight: 1.3 }, d.title),
       ]),
       // footer (hidden when empty — e.g. private-project announcements)
       cardFooter(d)
-        ? el("div", { display: "flex", alignItems: "center", fontSize: "28px", fontWeight: 700 }, [
+        ? el("div", { display: "flex", alignItems: "center", fontSize: "28px", fontWeight: 700, color: t.ink }, [
             el("div", {
               width: "56px", height: "6px", borderRadius: "3px", marginRight: "16px",
-              background: "linear-gradient(90deg, #8b5cf6, #38bdf8)",
+              background: `linear-gradient(90deg, ${t.accentFrom}, ${t.accentTo})`,
             }),
             el("div", {}, cardFooter(d)),
           ])
